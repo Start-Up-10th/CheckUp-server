@@ -10,6 +10,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 
 import com.checkup.checkup.domain.attendance.entity.AttendancePurpose;
 import com.checkup.checkup.domain.attendance.repository.AttendanceRepository;
+import com.checkup.checkup.domain.attendance.repository.AttendedStudent;
 import com.checkup.checkup.domain.attendance.repository.RoomAttendanceCount;
 import com.checkup.checkup.domain.attendance.service.AttendanceService;
 import com.checkup.checkup.domain.member.entity.Member;
@@ -182,8 +183,8 @@ class RoomServiceTest {
         given(studentRepository.findAllByDormitoryRoom(ROOM))
                 .willReturn(List.of(absentStudent, attendedStudent));
         given(operatingDayCalculator.today()).willReturn(TODAY);
-        given(attendanceRepository.findAttendedStudentIds(List.of(101L, 100L), AttendancePurpose.STUDY_ROOM, TODAY))
-                .willReturn(List.of(100L));
+        given(attendanceRepository.findAttendedStudents(List.of(101L, 100L), AttendancePurpose.STUDY_ROOM, TODAY))
+                .willReturn(List.of(new AttendedStudent(100L, false)));
 
         List<RoomStudentResponse> response = roomService.getStudents(ADMIN_ID, ROOM, AttendancePurpose.STUDY_ROOM);
 

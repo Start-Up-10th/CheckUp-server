@@ -171,29 +171,16 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
     );
 
     /**
-     * 주어진 학생들 중 해당 용도·운영일에 출석했고 지금 외출 중인 학생의 id를 읽는다. 호실 명단의 외출 표시에 쓴다.
+     * 주어진 학생들 중 해당 용도·운영일에 지금 출석 상태인 학생의 id와 외출 여부를 한 번에 읽는다.
+     * 호실 명단의 출석·외출 표시에 쓴다(CheckUp-Client#413). 행이 없거나 미출석(수동 수정 포함)인 학생은 포함하지 않는다.
      */
     @Query("""
-            SELECT a.student.id FROM Attendance a
-            WHERE a.student.id IN :studentIds AND a.purpose = :purpose
-              AND a.operatingDay = :operatingDay AND a.attended = TRUE AND a.outing = TRUE
-            """)
-    List<Long> findOutingStudentIds(
-            @Param("studentIds") Collection<Long> studentIds,
-            @Param("purpose") AttendancePurpose purpose,
-            @Param("operatingDay") LocalDate operatingDay
-    );
-
-    /**
-     * 주어진 학생들 중 해당 용도·운영일에 지금 출석 상태인 학생의 id를 읽는다. 호실 명단의 출석 표시에 쓴다.
-     * 행이 없거나 미출석(수동 수정 포함)인 학생은 포함하지 않는다.
-     */
-    @Query("""
-            SELECT a.student.id FROM Attendance a
+            SELECT new com.checkup.checkup.domain.attendance.repository.AttendedStudent(a.student.id, a.outing)
+            FROM Attendance a
             WHERE a.student.id IN :studentIds AND a.purpose = :purpose
               AND a.operatingDay = :operatingDay AND a.attended = TRUE
             """)
-    List<Long> findAttendedStudentIds(
+    List<AttendedStudent> findAttendedStudents(
             @Param("studentIds") Collection<Long> studentIds,
             @Param("purpose") AttendancePurpose purpose,
             @Param("operatingDay") LocalDate operatingDay

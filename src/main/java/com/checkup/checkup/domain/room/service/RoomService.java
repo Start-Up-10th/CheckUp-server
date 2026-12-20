@@ -2,6 +2,7 @@ package com.checkup.checkup.domain.room.service;
 
 import com.checkup.checkup.domain.attendance.entity.AttendancePurpose;
 import com.checkup.checkup.domain.attendance.repository.AttendanceRepository;
+import com.checkup.checkup.domain.attendance.repository.AttendedStudent;
 import com.checkup.checkup.domain.attendance.repository.FloorStudentAttendance;
 import com.checkup.checkup.domain.attendance.service.AttendanceHistoryService;
 import com.checkup.checkup.domain.attendance.service.AttendanceService;
@@ -21,11 +22,10 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -71,13 +71,14 @@ public class RoomService {
             return List.of();
         }
 
-        List<Long> studentIds = students.stream().map(Student::getId).toList();
-        LocalDate today = operatingDayCalculator.today();
-        Set<Long> attended = new HashSet<>(attendanceRepository.findAttendedStudentIds(studentIds, purpose, today));
-        Set<Long> outing = new HashSet<>(attendanceRepository.findOutingStudentIds(studentIds, purpose, today));
+        Map<Long, Boolean> outingByAttendedId = attendanceRepository.findAttendedStudents(
+                        students.stream().map(Student::getId).toList(), purpose, operatingDayCalculator.today())
+                .stream()
+                .collect(Collectors.toMap(AttendedStudent::studentId, AttendedStudent::outing));
         return students.stream()
                 .map(student -> RoomStudentResponse.from(student,
-                        attended.contains(student.getId()), outing.contains(student.getId())))
+                        outingByAttendedId.containsKey(student.getId()),
+                        outingByAttendedId.getOrDefault(student.getId(), false)))
                 .toList();
     }
 

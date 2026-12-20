@@ -2,6 +2,7 @@ package com.checkup.checkup.domain.room.service;
 
 import com.checkup.checkup.domain.attendance.entity.AttendancePurpose;
 import com.checkup.checkup.domain.attendance.repository.AttendanceRepository;
+import com.checkup.checkup.domain.attendance.repository.AttendedStudent;
 import com.checkup.checkup.domain.attendance.repository.FloorStudentAttendance;
 import com.checkup.checkup.domain.attendance.service.AttendanceHistoryService;
 import com.checkup.checkup.domain.attendance.service.AttendanceService;
@@ -17,7 +18,6 @@ import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -53,11 +53,11 @@ public class RoomMapService {
                 .stream()
                 .sorted(Student.NAME_ORDER)
                 .toList();
-        Set<Long> attendedIds = findAttendedIds(students);
-        Set<Long> outingIds = findOutingIds(students);
+        Map<Long, Boolean> outingByAttendedId = findOutingByAttendedId(students);
         return students.stream()
-                .map(student -> RoomAttendanceStudentResponse.from(
-                        student, attendedIds.contains(student.getId()), outingIds.contains(student.getId())))
+                .map(student -> RoomAttendanceStudentResponse.from(student,
+                        outingByAttendedId.containsKey(student.getId()),
+                        outingByAttendedId.getOrDefault(student.getId(), false)))
                 .toList();
     }
 
@@ -107,23 +107,15 @@ public class RoomMapService {
         return setManualAttendance(memberId, studentId, attended);
     }
 
-    private Set<Long> findOutingIds(List<Student> students) {
+    /** 출석 상태인 학생 id → 외출 여부. 출석 여부와 외출 여부를 한 쿼리로 읽는다. */
+    private Map<Long, Boolean> findOutingByAttendedId(List<Student> students) {
         if (students.isEmpty()) {
-            return Set.of();
+            return Map.of();
         }
         List<Long> studentIds = students.stream().map(Student::getId).toList();
-        return Set.copyOf(attendanceRepository.findOutingStudentIds(
-                studentIds, AttendancePurpose.DORMITORY, operatingDayCalculator.today()));
-    }
-
-    private Set<Long> findAttendedIds(List<Student> students) {
-        if (students.isEmpty()) {
-            return Set.of();
-        }
-        List<Long> studentIds = students.stream().map(Student::getId).toList();
-        return attendanceRepository.findAttendedStudentIds(
+        return attendanceRepository.findAttendedStudents(
                         studentIds, AttendancePurpose.DORMITORY, operatingDayCalculator.today())
                 .stream()
-                .collect(Collectors.toSet());
+                .collect(Collectors.toMap(AttendedStudent::studentId, AttendedStudent::outing));
     }
 }
