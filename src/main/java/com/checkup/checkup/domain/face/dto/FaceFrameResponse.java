@@ -42,7 +42,7 @@ public record FaceFrameResponse(
             String studentName,
             @Schema(description = "화면 표시용 학번. status가 KNOWN일 때만 있다")
             Integer studentNumber,
-            @Schema(description = "RECORDED, DUPLICATE, STALE, REJECTED 중 하나. status가 KNOWN일 때만 있다")
+            @Schema(description = "들어옴 카메라는 RECORDED, RETURNED(외출 중 학생 복귀), DUPLICATE, STALE, REJECTED, 나감 카메라는 OUT, ALREADY_OUT, NOT_ATTENDED, STALE, REJECTED 중 하나. status가 KNOWN일 때만 있다")
             String attendance
     ) {
     }

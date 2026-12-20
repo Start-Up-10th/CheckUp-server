@@ -54,9 +54,10 @@ public class RoomMapService {
                 .sorted(Student.NAME_ORDER)
                 .toList();
         Set<Long> attendedIds = findAttendedIds(students);
+        Set<Long> outingIds = findOutingIds(students);
         return students.stream()
                 .map(student -> RoomAttendanceStudentResponse.from(
-                        student, attendedIds.contains(student.getId())))
+                        student, attendedIds.contains(student.getId()), outingIds.contains(student.getId())))
                 .toList();
     }
 
@@ -104,6 +105,15 @@ public class RoomMapService {
         adminVerifier.verify(memberId);
         attendanceHistoryService.verifyWritableDate(date);
         return setManualAttendance(memberId, studentId, attended);
+    }
+
+    private Set<Long> findOutingIds(List<Student> students) {
+        if (students.isEmpty()) {
+            return Set.of();
+        }
+        List<Long> studentIds = students.stream().map(Student::getId).toList();
+        return Set.copyOf(attendanceRepository.findOutingStudentIds(
+                studentIds, AttendancePurpose.DORMITORY, operatingDayCalculator.today()));
     }
 
     private Set<Long> findAttendedIds(List<Student> students) {

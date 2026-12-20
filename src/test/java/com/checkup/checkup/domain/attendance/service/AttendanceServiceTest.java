@@ -34,6 +34,7 @@ import com.checkup.checkup.domain.attendance.dto.response.MyAttendanceResponse;
 import com.checkup.checkup.domain.attendance.entity.AttendanceMethod;
 import com.checkup.checkup.domain.attendance.entity.AttendancePurpose;
 import com.checkup.checkup.domain.attendance.entity.AttendanceRecordResult;
+import com.checkup.checkup.domain.attendance.entity.OutingRecordResult;
 import com.checkup.checkup.domain.member.entity.Student;
 import com.checkup.checkup.domain.member.repository.StudentRepository;
 import com.checkup.checkup.domain.member.service.StudentIdCache;
@@ -710,6 +711,71 @@ class AttendanceServiceTest {
 
     private int notificationCount() {
         return jdbcTemplate.queryForObject("SELECT count(*) FROM notification WHERE student_id = ?", Integer.class, studentId);
+    }
+
+    @Test
+    @DisplayName("나감 인증은 출석한 학생을 외출 중으로 바꾸고 들어옴 인증은 최초 출석 시각을 유지한 채 복귀로 바꾼다")
+    void exitThenEntryReturnsKeepingFirstVerifiedAt() {
+        mark(AttendancePurpose.DORMITORY, AT.minusSeconds(600), AttendanceMethod.QR);
+
+        assertThat(markOut(AT.minusSeconds(300))).isEqualTo(OutingRecordResult.OUT);
+        assertThat(outing()).isTrue();
+        assertThat(markOut(AT.minusSeconds(200))).isEqualTo(OutingRecordResult.ALREADY_OUT);
+
+        assertThat(mark(AttendancePurpose.DORMITORY, AT, AttendanceMethod.FACE)).isEqualTo(AttendanceRecordResult.RETURNED);
+        assertThat(outing()).isFalse();
+        assertThat(attended(AttendancePurpose.DORMITORY, DAY)).isTrue();
+        assertThat(firstVerifiedAt(AttendancePurpose.DORMITORY, DAY)).isEqualTo(AT.minusSeconds(600));
+        assertThat(timestamp("last_out_at")).isEqualTo(AT.minusSeconds(300));
+        assertThat(timestamp("last_returned_at")).isEqualTo(AT);
+        assertThat(notificationCount()).isEqualTo(1);
+        assertThat(mark(AttendancePurpose.DORMITORY, AT, AttendanceMethod.FACE)).isEqualTo(AttendanceRecordResult.ALREADY_ATTENDED);
+    }
+
+    @Test
+    @DisplayName("출석하지 않은 학생의 나감 인증은 출석을 만들지 않는다")
+    void exitWithoutAttendanceDoesNotCreateAttendance() {
+        assertThat(markOut(AT)).isEqualTo(OutingRecordResult.NOT_ATTENDED);
+        assertThat(rowCount()).isZero();
+    }
+
+    @Test
+    @DisplayName("복귀보다 먼저 발생해 늦게 도착한 나감 인증은 다시 외출로 바꾸지 않는다")
+    void lateExitBeforeReturnIsIgnored() {
+        mark(AttendancePurpose.DORMITORY, AT.minusSeconds(600), AttendanceMethod.QR);
+        markOut(AT.minusSeconds(300));
+        mark(AttendancePurpose.DORMITORY, AT, AttendanceMethod.QR);
+
+        assertThat(markOut(AT.minusSeconds(100))).isEqualTo(OutingRecordResult.SUPERSEDED);
+        assertThat(outing()).isFalse();
+    }
+
+    @Test
+    @DisplayName("관리자는 출석 학생만 외출·복귀로 바꾸고 수동 미출석은 외출 표시도 끈다")
+    void manualOutingOnlyForAttendedAndClearedByManualAbsent() {
+        attendanceService.saveOutingManually(Map.of(studentId, true), AttendancePurpose.DORMITORY);
+        assertThat(rowCount()).isZero();
+
+        mark(AttendancePurpose.DORMITORY, AT.minusSeconds(600), AttendanceMethod.QR);
+        attendanceService.saveOutingManually(Map.of(studentId, true), AttendancePurpose.DORMITORY);
+        assertThat(outing()).isTrue();
+        assertThat(attendanceService.getMyToday(memberId).dormitory().outing()).isTrue();
+
+        clock.setInstant(AT.plusSeconds(1));
+        attendanceService.saveManually(Map.of(studentId, false), AttendancePurpose.DORMITORY);
+        assertThat(outing()).isFalse();
+        assertThat(attended(AttendancePurpose.DORMITORY, DAY)).isFalse();
+    }
+
+    private OutingRecordResult markOut(Instant verifiedAt) {
+        return attendanceService.markOutFor(studentRepository.findById(studentId).orElseThrow(),
+                AttendancePurpose.DORMITORY, verifiedAt);
+    }
+
+    private boolean outing() {
+        return jdbcTemplate.queryForObject(
+                "SELECT outing FROM attendance WHERE student_id = ? AND purpose = 'DORMITORY' AND operating_day = ?",
+                Boolean.class, studentId, DAY);
     }
 
     private int rowCount() {

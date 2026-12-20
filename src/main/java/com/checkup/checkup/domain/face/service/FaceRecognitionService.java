@@ -2,7 +2,9 @@ package com.checkup.checkup.domain.face.service;
 
 import com.checkup.checkup.domain.attendance.entity.AttendanceMethod;
 import com.checkup.checkup.domain.attendance.entity.AttendancePurpose;
+import com.checkup.checkup.domain.attendance.entity.AttendanceDirection;
 import com.checkup.checkup.domain.attendance.entity.AttendanceRecordResult;
+import com.checkup.checkup.domain.attendance.entity.OutingRecordResult;
 import com.checkup.checkup.domain.attendance.service.AttendanceService;
 import com.checkup.checkup.domain.face.ai.AiFaceCandidate;
 import com.checkup.checkup.domain.face.ai.AiFaceClient;
@@ -106,6 +108,15 @@ public class FaceRecognitionService {
      *                         {@link ErrorCode#FACE_AI_TIMEOUT}(504), {@link ErrorCode#FACE_AI_BAD_GATEWAY}(502) 등으로 바꾼다
      */
     public FaceSessionResponse create(Long adminMemberId, AttendancePurpose purpose, Integer floor) {
+        return create(adminMemberId, purpose, floor, AttendanceDirection.ENTRY);
+    }
+
+    /**
+     * {@link #create(Long, AttendancePurpose, Integer)}와 같고 카메라 방향을 정한다(CheckUp-Client#413).
+     * 나감 카메라는 출석을 만들지 않고 이미 출석한 학생을 외출 중으로만 바꾼다. 학생에게 출석을 받는 중으로 보이지 않는다.
+     */
+    public FaceSessionResponse create(Long adminMemberId, AttendancePurpose purpose, Integer floor,
+                                      AttendanceDirection direction) {
         adminVerifier.verify(adminMemberId);
         if (floor == null || !CAMERA_FLOORS.contains(floor)) {
             throw new CustomException(ErrorCode.INVALID_FLOOR);
@@ -121,7 +132,7 @@ public class FaceRecognitionService {
         UUID sessionId = UUID.randomUUID();
         Instant now = clock.instant();
         // AI를 부르기 전에 세션 소유 정보를 먼저 저장한다. 그래야 AI 쪽 정리가 실패해도 다시 시도할 수 있다.
-        faceSessionStore.create(sessionId, adminMemberId, purpose, floor,
+        faceSessionStore.create(sessionId, adminMemberId, purpose, direction, floor,
                 templates.stream().map(template -> template.getStudent().getId()).toList(),
                 now, now);
         try {
@@ -135,7 +146,7 @@ public class FaceRecognitionService {
             }
             throw e;
         }
-        return new FaceSessionResponse(sessionId, purpose, floor, "ACTIVE");
+        return new FaceSessionResponse(sessionId, purpose, floor, "ACTIVE", direction);
     }
 
     /**
@@ -366,11 +377,21 @@ public class FaceRecognitionService {
             if (candidate) {
                 studentName = student.get().getName();
                 studentNumber = student.get().getStudentNumber();
+                if (session.direction() == AttendanceDirection.EXIT) {
+                    // 나감 카메라는 최근 인식 기록(들어옴 화면과 같은 용도로 묶임)을 남기지 않고 외출만 저장한다.
+                    attendance = outingResult(attendanceService.markOutFor(
+                            student.get(), session.purpose(), verifiedAt));
+                    AiFaceFrameResponse.Quality quality = face.quality();
+                    return new FaceFrameResponse.Face(face.trackId(), face.bbox(), face.landmarks(),
+                            new FaceFrameResponse.Quality(quality.brightness(), quality.sharpness(), quality.issues()),
+                            new FaceFrameResponse.Recognition(status, studentName, studentNumber, attendance),
+                            face.attempts(), qrRecommended);
+                }
                 AttendanceRecordResult recorded = attendanceService.markAttendedFor(
                         student.get(), session.purpose(), verifiedAt, AttendanceMethod.FACE);
                 attendance = attendanceResult(recorded);
                 switch (attendance) {
-                    case "RECORDED" -> recordQuietly(session, face.trackId(), FaceRecognitionResult.SUCCESS,
+                    case "RECORDED", "RETURNED" -> recordQuietly(session, face.trackId(), FaceRecognitionResult.SUCCESS,
                             student.get().getId(), verifiedAt);
                     case "STALE", "REJECTED" -> recordQuietly(session, face.trackId(), FaceRecognitionResult.FAILED,
                             student.get().getId(), verifiedAt);
@@ -383,7 +404,7 @@ public class FaceRecognitionService {
                 status = "UNKNOWN";
             }
         }
-        if (attendance == null && qrRecommended) {
+        if (attendance == null && qrRecommended && session.direction() != AttendanceDirection.EXIT) {
             // 못 알아본 얼굴은 AI가 QR을 안내할 때만 한 줄 남기고, 다른 학생의 이름을 만들지 않는다.
             recordQuietly(session, face.trackId(), FaceRecognitionResult.FAILED, null, verifiedAt);
         }
@@ -437,7 +458,18 @@ public class FaceRecognitionService {
     private static String attendanceResult(AttendanceRecordResult result) {
         return switch (result) {
             case RECORDED -> "RECORDED";
+            case RETURNED -> "RETURNED";
             case ALREADY_ATTENDED, SUPERSEDED_BY_MANUAL -> "DUPLICATE";
+            case STALE -> "STALE";
+            case FUTURE -> "REJECTED";
+        };
+    }
+
+    private static String outingResult(OutingRecordResult result) {
+        return switch (result) {
+            case OUT -> "OUT";
+            case ALREADY_OUT -> "ALREADY_OUT";
+            case NOT_ATTENDED, SUPERSEDED -> "NOT_ATTENDED";
             case STALE -> "STALE";
             case FUTURE -> "REJECTED";
         };

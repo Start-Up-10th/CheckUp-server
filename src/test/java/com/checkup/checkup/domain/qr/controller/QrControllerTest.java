@@ -26,6 +26,7 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 import com.checkup.checkup.domain.qr.config.QrConfig;
 import com.checkup.checkup.domain.qr.dto.QrSessionIssue;
+import com.checkup.checkup.domain.attendance.entity.AttendanceDirection;
 import com.checkup.checkup.domain.attendance.entity.AttendancePurpose;
 import com.checkup.checkup.domain.qr.service.QrSessionService;
 import com.checkup.checkup.global.exception.CustomException;
@@ -63,9 +64,24 @@ class QrControllerTest {
     );
 
     @Test
+    @DisplayName("direction이 EXIT면 나감 QR 세션을 만들고 응답에 방향을 준다")
+    void adminCreatesExitSession() throws Exception {
+        given(qrSessionService.create(ADMIN_ID, AttendancePurpose.DORMITORY, AttendanceDirection.EXIT))
+                .willReturn(new QrSessionIssue(issue.sessionId(), issue.purpose(), issue.token(), issue.tokenExpiresAt(),
+                        issue.leaseExpiresAt(), issue.serverTime(), AttendanceDirection.EXIT));
+
+        mockMvc.perform(post("/api/v1/qr")
+                        .with(loginAs(ADMIN_ID))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"purpose\":\"DORMITORY\",\"direction\":\"EXIT\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.direction").value("EXIT"));
+    }
+
+    @Test
     @DisplayName("관리자는 QR 세션을 만들고 201과 qrUrl을 받는다")
     void adminCreatesSessionWithQrUrl() throws Exception {
-        given(qrSessionService.create(ADMIN_ID, AttendancePurpose.DORMITORY)).willReturn(issue);
+        given(qrSessionService.create(ADMIN_ID, AttendancePurpose.DORMITORY, AttendanceDirection.ENTRY)).willReturn(issue);
 
         mockMvc.perform(post("/api/v1/qr")
                         .with(loginAs(ADMIN_ID))

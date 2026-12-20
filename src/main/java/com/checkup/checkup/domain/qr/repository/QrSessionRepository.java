@@ -14,6 +14,7 @@ import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Repository;
 
+import com.checkup.checkup.domain.attendance.entity.AttendanceDirection;
 import com.checkup.checkup.domain.attendance.entity.AttendancePurpose;
 import com.checkup.checkup.domain.qr.entity.QrSession;
 import com.checkup.checkup.domain.qr.entity.QrToken;
@@ -27,6 +28,7 @@ import lombok.RequiredArgsConstructor;
  * - {@code qr:token:{token}}: 토큰 해시(세션 ID, 만료 시각)
  * - {@code qr:admin:{adminId}}: 관리자가 만든 세션 ID 집합
  * - {@code qr:purpose:{purpose}}: 용도별 세션 ID와 lease 만료 시각(epoch ms)의 정렬 집합. 학생에게 지금 출석을 받는지 알려 줄 때 쓴다
+ * - {@code qr:purpose:{purpose}:EXIT}: 나감(외출 체크) 세션의 같은 집합. 출석을 받는 중으로 세지 않는다
  *
  * 키가 TTL보다 먼저 사라지면 세션은 종료된 것으로, 토큰은 발급하지 않은 것으로 판정되므로
  * Redis는 메모리 축출이 없는 {@code maxmemory-policy noeviction}으로 운영한다.
@@ -96,7 +98,7 @@ public class QrSessionRepository {
         redisTemplate.opsForSet().add(adminKey, session.id());
         redisTemplate.expire(adminKey, ttl);
 
-        String purposeKey = PURPOSE_KEY + session.purpose();
+        String purposeKey = purposeKey(session);
         redisTemplate.opsForZSet().add(purposeKey, session.id(), session.leaseExpiresAt().toEpochMilli());
         redisTemplate.expire(purposeKey, ttl);
     }
@@ -120,7 +122,7 @@ public class QrSessionRepository {
         });
         Long saved = redisTemplate.execute(
                 SAVE_IF_PRESENT,
-                List.of(SESSION_KEY + session.id(), ADMIN_KEY + session.adminId(), PURPOSE_KEY + session.purpose()),
+                List.of(SESSION_KEY + session.id(), ADMIN_KEY + session.adminId(), purposeKey(session)),
                 args.toArray()
         );
         return Long.valueOf(1).equals(saved);
@@ -144,12 +146,25 @@ public class QrSessionRepository {
                 LocalDate.parse((String) hash.get("operatingDay")),
                 (String) hash.get("token"),
                 Instant.ofEpochMilli(Long.parseLong((String) hash.get("tokenExpiresAt"))),
-                Instant.ofEpochMilli(Long.parseLong((String) hash.get("leaseExpiresAt")))
+                Instant.ofEpochMilli(Long.parseLong((String) hash.get("leaseExpiresAt"))),
+                hash.get("direction") == null
+                        ? AttendanceDirection.ENTRY
+                        : AttendanceDirection.valueOf((String) hash.get("direction"))
         ));
+    }
+
+    /**
+     * 학생에게 지금 출석을 받는지 알려 줄 용도별 집합 키. 나감 세션은 출석을 받지 않으므로 따로 둔다(CheckUp-Client#413).
+     */
+    private static String purposeKey(QrSession session) {
+        return session.direction() == AttendanceDirection.EXIT
+                ? PURPOSE_KEY + session.purpose() + ":EXIT"
+                : PURPOSE_KEY + session.purpose();
     }
 
     private static Map<String, String> fields(QrSession session) {
         return Map.of(
+                "direction", session.direction().name(),
                 "adminId", session.adminId().toString(),
                 "purpose", session.purpose().name(),
                 "operatingDay", session.operatingDay().toString(),
@@ -165,7 +180,7 @@ public class QrSessionRepository {
     public void delete(QrSession session) {
         redisTemplate.delete(SESSION_KEY + session.id());
         redisTemplate.opsForSet().remove(ADMIN_KEY + session.adminId(), session.id());
-        redisTemplate.opsForZSet().remove(PURPOSE_KEY + session.purpose(), session.id());
+        redisTemplate.opsForZSet().remove(purposeKey(session), session.id());
     }
 
     /**

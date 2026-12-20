@@ -6,8 +6,10 @@ import java.util.Optional;
 
 import org.springframework.stereotype.Service;
 
+import com.checkup.checkup.domain.attendance.entity.AttendanceDirection;
 import com.checkup.checkup.domain.attendance.entity.AttendanceMethod;
 import com.checkup.checkup.domain.attendance.entity.AttendanceRecordResult;
+import com.checkup.checkup.domain.attendance.entity.OutingRecordResult;
 import com.checkup.checkup.domain.attendance.service.AttendanceService;
 import com.checkup.checkup.domain.member.entity.Student;
 import com.checkup.checkup.domain.member.repository.StudentRepository;
@@ -24,7 +26,8 @@ import lombok.RequiredArgsConstructor;
  * 학생의 QR 스캔을 판정하고 출석을 기록한다(REQ-ATT-002·005, 하네스 DEC-018).
  *
  * 판정 순서: 모르는 토큰({@code INVALID}) → 토큰 만료({@code EXPIRED})
- * → 세션 종료·lease 만료({@code CLOSED}) → 출석 저장({@code APPROVED}/{@code DUPLICATE}).
+ * → 세션 종료·lease 만료({@code CLOSED}) → 출석 저장({@code APPROVED}/{@code DUPLICATE}/{@code RETURNED}).
+ * 나감 세션의 토큰은 출석을 만들지 않고 외출만 저장한다({@code OUT}/{@code NOT_ATTENDED}, CheckUp-Client#413).
  * 운영일은 출석 서비스가 스캔 시각으로 계산한다.
  * 출석할 학생은 요청 값이 아니라 로그인 세션의 회원으로 정한다.
  */
@@ -73,6 +76,9 @@ public class QrScanService {
             return QrScanResult.CLOSED;
         }
 
+        if (session.get().direction() == AttendanceDirection.EXIT) {
+            return toScanResult(attendanceService.markOutFor(student, session.get().purpose(), now));
+        }
         AttendanceRecordResult recorded = attendanceService.markAttendedFor(
                 student,
                 session.get().purpose(),
@@ -85,7 +91,17 @@ public class QrScanService {
     private static QrScanResult toScanResult(AttendanceRecordResult recorded) {
         return switch (recorded) {
             case RECORDED -> QrScanResult.APPROVED;
+            case RETURNED -> QrScanResult.RETURNED;
             case ALREADY_ATTENDED, SUPERSEDED_BY_MANUAL -> QrScanResult.DUPLICATE;
+            case STALE -> QrScanResult.EXPIRED;
+            case FUTURE -> QrScanResult.INVALID;
+        };
+    }
+
+    private static QrScanResult toScanResult(OutingRecordResult recorded) {
+        return switch (recorded) {
+            case OUT, ALREADY_OUT -> QrScanResult.OUT;
+            case NOT_ATTENDED, SUPERSEDED -> QrScanResult.NOT_ATTENDED;
             case STALE -> QrScanResult.EXPIRED;
             case FUTURE -> QrScanResult.INVALID;
         };

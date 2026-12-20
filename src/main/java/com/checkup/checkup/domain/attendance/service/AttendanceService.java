@@ -14,6 +14,7 @@ import com.checkup.checkup.domain.attendance.dto.response.MyAttendanceResponse;
 import com.checkup.checkup.domain.attendance.entity.AttendanceMethod;
 import com.checkup.checkup.domain.attendance.entity.AttendancePurpose;
 import com.checkup.checkup.domain.attendance.entity.AttendanceRecordResult;
+import com.checkup.checkup.domain.attendance.entity.OutingRecordResult;
 import com.checkup.checkup.domain.attendance.repository.AttendanceRepository;
 import com.checkup.checkup.domain.member.entity.Student;
 import com.checkup.checkup.domain.volunteer.service.ConsecutiveVolunteerService;
@@ -130,11 +131,69 @@ public class AttendanceService {
             consecutiveVolunteerService.onAttendance(studentId, purpose, method, operatingDay, now);
             return AttendanceRecordResult.RECORDED;
         }
-        boolean attended = attendanceRepository.findAttendedStatus(studentId, purpose, operatingDay).orElse(false);
+        // 이미 출석한 학생이 외출 중이면 다시 들어온 것으로 보고 복귀로 바꾼다. 최초 출석 시각은 그대로다(CheckUp-Client#413).
+        boolean returned = attendanceRepository.markReturned(studentId, purpose.name(), operatingDay, recordedAt) == 1;
+        boolean attended = returned
+                || attendanceRepository.findAttendedStatus(studentId, purpose, operatingDay).orElse(false);
         if (attended) {
             consecutiveVolunteerService.onAttendance(studentId, purpose, method, operatingDay, now);
         }
+        if (returned) {
+            return AttendanceRecordResult.RETURNED;
+        }
         return attended ? AttendanceRecordResult.ALREADY_ATTENDED : AttendanceRecordResult.SUPERSEDED_BY_MANUAL;
+    }
+
+    /**
+     * 나감 화면(QR·얼굴)의 인증으로 이미 출석한 학생을 외출 중으로 바꾼다(CheckUp-Client#413).
+     * 출석하지 않은 학생은 출석을 새로 만들지 않고 {@link OutingRecordResult#NOT_ATTENDED}를 돌려준다.
+     * 운영일·시계 오차 판정은 {@link #markAttended}와 같다. 출석 완료 알림은 만들지 않는다.
+     *
+     * @param student    인증된 학생. 호출하는 쪽이 방금 DB에서 읽은 값이어야 한다
+     * @param purpose    출석 용도
+     * @param verifiedAt 인증이 발생한 시각
+     * @return 기록 결과
+     * @throws CustomException 필수 동의가 없거나 호실이 없으면 {@link ErrorCode#FORBIDDEN}(403)
+     */
+    @Transactional
+    public OutingRecordResult markOutFor(Student student, AttendancePurpose purpose, Instant verifiedAt) {
+        Instant now = clock.instant();
+        if (verifiedAt.isAfter(now.plus(MAX_CLOCK_SKEW))) {
+            return OutingRecordResult.FUTURE;
+        }
+        Instant recordedAt = verifiedAt.isAfter(now) ? now : verifiedAt;
+        LocalDate operatingDay = operatingDayCalculator.of(recordedAt);
+        if (!operatingDay.equals(operatingDayCalculator.today())) {
+            return OutingRecordResult.STALE;
+        }
+        verifyEligible(student);
+
+        if (attendanceRepository.markOut(student.getId(), purpose.name(), operatingDay, recordedAt) == 1) {
+            return OutingRecordResult.OUT;
+        }
+        return attendanceRepository.findState(student.getId(), purpose, operatingDay)
+                .map(state -> {
+                    if (!state.attended()) {
+                        return OutingRecordResult.NOT_ATTENDED;
+                    }
+                    return state.outing() ? OutingRecordResult.ALREADY_OUT : OutingRecordResult.SUPERSEDED;
+                })
+                .orElse(OutingRecordResult.NOT_ATTENDED);
+    }
+
+    /**
+     * 관리자가 고른 학생별 외출·복귀를 오늘 운영일에 저장한다(CheckUp-Client#413). 기기 없이 나간 학생을 표시할 때 쓴다.
+     * 출석 상태인 학생만 바뀐다. 미출석 학생의 외출 요청은 무시한다. 학생 id 순서로 처리해 동시 저장이 서로 기다리지 않게 한다.
+     *
+     * @param outingByStudentId 학생 id별 외출 여부. 외출이면 true
+     * @param purpose           출석 용도
+     */
+    @Transactional
+    public void saveOutingManually(Map<Long, Boolean> outingByStudentId, AttendancePurpose purpose) {
+        Instant now = clock.instant();
+        LocalDate operatingDay = operatingDayCalculator.of(now);
+        new TreeMap<>(outingByStudentId).forEach((studentId, outing) ->
+                attendanceRepository.setOutingManually(studentId, purpose.name(), operatingDay, outing, now));
     }
 
     private void verifyEligible(Long studentId) {

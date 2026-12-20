@@ -15,7 +15,9 @@ import static org.mockito.Mockito.verifyNoInteractions;
 
 import com.checkup.checkup.domain.attendance.entity.AttendanceMethod;
 import com.checkup.checkup.domain.attendance.entity.AttendancePurpose;
+import com.checkup.checkup.domain.attendance.entity.AttendanceDirection;
 import com.checkup.checkup.domain.attendance.entity.AttendanceRecordResult;
+import com.checkup.checkup.domain.attendance.entity.OutingRecordResult;
 import com.checkup.checkup.domain.attendance.service.AttendanceService;
 import com.checkup.checkup.domain.face.ai.AiFaceCandidate;
 import com.checkup.checkup.domain.face.ai.AiFaceClient;
@@ -307,7 +309,8 @@ class FaceRecognitionServiceTest {
 
         var order = inOrder(sessionStore, aiFaceClient);
         order.verify(sessionStore).create(any(), eq(ADMIN_ID),
-                eq(com.checkup.checkup.domain.attendance.entity.AttendancePurpose.DORMITORY), eq(3),
+                eq(com.checkup.checkup.domain.attendance.entity.AttendancePurpose.DORMITORY),
+                eq(AttendanceDirection.ENTRY), eq(3),
                 eq(List.of(STUDENT_DB_ID)), any(), any());
         order.verify(aiFaceClient).createSession(any(), any());
         verify(sessionStore).markInactive(any(), eq(ADMIN_ID));
@@ -378,7 +381,8 @@ class FaceRecognitionServiceTest {
 
         assertThat(response.floor()).isEqualTo(4);
         assertThat(response.status()).isEqualTo("ACTIVE");
-        verify(sessionStore).create(eq(response.sessionId()), eq(ADMIN_ID), eq(AttendancePurpose.DORMITORY), eq(4),
+        verify(sessionStore).create(eq(response.sessionId()), eq(ADMIN_ID), eq(AttendancePurpose.DORMITORY),
+                eq(AttendanceDirection.ENTRY), eq(4),
                 eq(List.of(STUDENT_DB_ID)), any(), any());
     }
 
@@ -593,6 +597,41 @@ class FaceRecognitionServiceTest {
 
         assertThat(recognition.status()).isEqualTo("KNOWN");
         assertThat(recognition.attendance()).isEqualTo("RECORDED");
+    }
+
+    @Test
+    @DisplayName("나감 카메라는 출석을 기록하지 않고 외출만 저장하며 최근 인식에 남기지 않는다")
+    void exitCameraMarksOutOnly() {
+        FaceSessionView exit = new FaceSessionView(SESSION_ID, ADMIN_ID, AttendancePurpose.DORMITORY, 3,
+                NOW.minusSeconds(2), true, Set.of(STUDENT_DB_ID), AttendanceDirection.EXIT);
+        givenFrame(frame("KNOWN", DATAGSM_STUDENT_ID.toString()));
+        given(sessionStore.findOwned(SESSION_ID, ADMIN_ID)).willReturn(exit);
+        givenEligibleStudent();
+        given(attendanceService.markOutFor(eligibleStudent, AttendancePurpose.DORMITORY, NOW))
+                .willReturn(OutingRecordResult.OUT);
+
+        var recognition = service.recognize(ADMIN_ID, SESSION_ID, "frame-1", "image/jpeg", new byte[]{1, 2})
+                .faces().getFirst().recognition();
+
+        assertThat(recognition.attendance()).isEqualTo("OUT");
+        assertThat(recognition.studentName()).isEqualTo("Student Name");
+        verify(attendanceService, never()).markAttendedFor(any(), any(), any(), any());
+        verifyNoInteractions(logService);
+    }
+
+    @Test
+    @DisplayName("외출 중 학생이 들어옴 카메라에 다시 인식되면 RETURNED이고 최근 인식에 SUCCESS로 남긴다")
+    void returnedFaceIsLoggedAsSuccess() {
+        FaceSessionView session = givenFrame(frame("KNOWN", DATAGSM_STUDENT_ID.toString()));
+        givenEligibleStudent();
+        given(attendanceService.markAttendedFor(eligibleStudent, AttendancePurpose.DORMITORY, NOW, AttendanceMethod.FACE))
+                .willReturn(AttendanceRecordResult.RETURNED);
+
+        var recognition = service.recognize(ADMIN_ID, SESSION_ID, "frame-1", "image/jpeg", new byte[]{1, 2})
+                .faces().getFirst().recognition();
+
+        assertThat(recognition.attendance()).isEqualTo("RETURNED");
+        verify(logService).record(session, "track-1", FaceRecognitionResult.SUCCESS, STUDENT_DB_ID, NOW);
     }
 
     /** 현재 세션 후보가 학생 한 명이고, 프레임을 보내면 AI가 주어진 결과를 돌려주게 한다. */

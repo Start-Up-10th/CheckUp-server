@@ -1,5 +1,6 @@
 package com.checkup.checkup.domain.face.service;
 
+import com.checkup.checkup.domain.attendance.entity.AttendanceDirection;
 import com.checkup.checkup.domain.attendance.entity.AttendancePurpose;
 import com.checkup.checkup.domain.face.entity.FaceRecognitionSession;
 import com.checkup.checkup.domain.face.entity.FaceRecognitionSessionCandidate;
@@ -35,8 +36,16 @@ public class FaceSessionStore {
     @Transactional
     public void create(UUID sessionId, Long adminMemberId, AttendancePurpose purpose, Integer floor,
                        List<Long> studentIds, Instant createdAt, Instant initialLastActivityAt) {
+        create(sessionId, adminMemberId, purpose, AttendanceDirection.ENTRY, floor, studentIds, createdAt,
+                initialLastActivityAt);
+    }
+
+    /** {@link #create}와 같고 카메라 방향(들어옴·나감)을 함께 저장한다(CheckUp-Client#413). */
+    @Transactional
+    public void create(UUID sessionId, Long adminMemberId, AttendancePurpose purpose, AttendanceDirection direction,
+                       Integer floor, List<Long> studentIds, Instant createdAt, Instant initialLastActivityAt) {
         sessionRepository.save(FaceRecognitionSession.create(
-                sessionId, adminMemberId, purpose, floor, createdAt, initialLastActivityAt));
+                sessionId, adminMemberId, purpose, direction, floor, createdAt, initialLastActivityAt));
         // 후보 수만큼 insert하지 않고 한 문장으로 저장한다. 저장되지 않은 학생이 있으면 개수가 모자라 트랜잭션째 취소된다.
         if (candidateRepository.insertAll(sessionId, studentIds) != studentIds.size()) {
             throw new CustomException(ErrorCode.FACE_NO_ENROLLED_STUDENTS);
@@ -66,7 +75,8 @@ public class FaceSessionStore {
                 .map(candidate -> candidate.getStudent().getId())
                 .collect(Collectors.toUnmodifiableSet());
         return new FaceSessionView(session.getId(), session.getAdminMemberId(), session.getPurpose(),
-                session.getFloor(), session.getLastActivityAt(), session.isActive(), candidateIds);
+                session.getFloor(), session.getLastActivityAt(), session.isActive(), candidateIds,
+                session.getDirection());
     }
 
     /**
@@ -180,6 +190,6 @@ public class FaceSessionStore {
         Set<Long> ids = candidates.stream().map(candidate -> candidate.getStudent().getId())
                 .collect(Collectors.toUnmodifiableSet());
         return new FaceSessionView(session.getId(), session.getAdminMemberId(), session.getPurpose(),
-                session.getFloor(), session.getLastActivityAt(), session.isActive(), ids);
+                session.getFloor(), session.getLastActivityAt(), session.isActive(), ids, session.getDirection());
     }
 }

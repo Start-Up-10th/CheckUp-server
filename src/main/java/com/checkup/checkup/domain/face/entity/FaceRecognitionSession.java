@@ -1,5 +1,6 @@
 package com.checkup.checkup.domain.face.entity;
 
+import com.checkup.checkup.domain.attendance.entity.AttendanceDirection;
 import com.checkup.checkup.domain.attendance.entity.AttendancePurpose;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -35,6 +36,11 @@ public class FaceRecognitionSession {
     @Column
     private Integer floor;
 
+    /** 들어옴(출석·복귀) 또는 나감(외출 체크) 카메라(CheckUp-Client#413). 방향 도입 전 세션은 들어옴이다. */
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 10)
+    private AttendanceDirection direction = AttendanceDirection.ENTRY;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -62,7 +68,20 @@ public class FaceRecognitionSession {
             Instant createdAt,
             Instant lastActivityAt
     ) {
+        return create(id, adminMemberId, purpose, AttendanceDirection.ENTRY, floor, createdAt, lastActivityAt);
+    }
+
+    public static FaceRecognitionSession create(
+            UUID id,
+            Long adminMemberId,
+            AttendancePurpose purpose,
+            AttendanceDirection direction,
+            Integer floor,
+            Instant createdAt,
+            Instant lastActivityAt
+    ) {
         FaceRecognitionSession session = new FaceRecognitionSession();
+        session.direction = direction;
         session.id = id;
         session.adminMemberId = adminMemberId;
         session.purpose = purpose;

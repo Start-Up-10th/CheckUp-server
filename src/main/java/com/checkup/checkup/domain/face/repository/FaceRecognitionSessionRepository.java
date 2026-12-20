@@ -26,6 +26,7 @@ public interface FaceRecognitionSessionRepository extends JpaRepository<FaceReco
 
     @Query("SELECT COUNT(s) > 0 FROM FaceRecognitionSession s WHERE s.active = true " +
             "AND s.purpose = :purpose AND s.lastActivityAt > :cutoff " +
+            "AND s.direction = com.checkup.checkup.domain.attendance.entity.AttendanceDirection.ENTRY " +
             "AND (s.floor IS NULL OR s.floor = :floor)")
     boolean existsActiveOnFloor(@Param("purpose") AttendancePurpose purpose, @Param("floor") Integer floor,
                                 @Param("cutoff") Instant cutoff);

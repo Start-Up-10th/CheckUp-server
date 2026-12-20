@@ -13,4 +13,7 @@ public interface RoomAttendanceCount {
 
     /** 배정된 학생 중 지금 출석 상태인 학생 수. */
     long getAttended();
+
+    /** 출석한 학생 중 지금 외출 중인 학생 수(CheckUp-Client#413). */
+    long getOuting();
 }
