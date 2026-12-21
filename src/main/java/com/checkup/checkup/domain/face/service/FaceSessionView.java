@@ -1,5 +1,6 @@
 package com.checkup.checkup.domain.face.service;
 
+import com.checkup.checkup.domain.attendance.entity.AttendanceDirection;
 import com.checkup.checkup.domain.attendance.entity.AttendancePurpose;
 
 import java.time.Instant;
@@ -14,6 +15,13 @@ public record FaceSessionView(
         Integer floor,
         Instant lastActivityAt,
         boolean active,
-        Set<Long> candidateStudentIds
+        Set<Long> candidateStudentIds,
+        AttendanceDirection direction
 ) {
+
+    /** 들어옴 세션. */
+    public FaceSessionView(UUID id, Long adminMemberId, AttendancePurpose purpose, Integer floor,
+                           Instant lastActivityAt, boolean active, Set<Long> candidateStudentIds) {
+        this(id, adminMemberId, purpose, floor, lastActivityAt, active, candidateStudentIds, AttendanceDirection.ENTRY);
+    }
 }

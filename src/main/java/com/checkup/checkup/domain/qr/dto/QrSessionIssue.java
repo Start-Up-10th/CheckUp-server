@@ -2,6 +2,7 @@ package com.checkup.checkup.domain.qr.dto;
 
 import java.time.Instant;
 
+import com.checkup.checkup.domain.attendance.entity.AttendanceDirection;
 import com.checkup.checkup.domain.attendance.entity.AttendancePurpose;
 import com.checkup.checkup.domain.qr.entity.QrSession;
 
@@ -14,6 +15,7 @@ import com.checkup.checkup.domain.qr.entity.QrSession;
  * @param tokenExpiresAt  현재 토큰의 만료 시각
  * @param leaseExpiresAt  다음 heartbeat가 없으면 세션이 끝나는 시각
  * @param serverTime      응답 시점의 서버 시각
+ * @param direction       들어옴 또는 나감
  */
 public record QrSessionIssue(
         String sessionId,
@@ -21,8 +23,15 @@ public record QrSessionIssue(
         String token,
         Instant tokenExpiresAt,
         Instant leaseExpiresAt,
-        Instant serverTime
+        Instant serverTime,
+        AttendanceDirection direction
 ) {
+
+    /** 들어옴 세션. */
+    public QrSessionIssue(String sessionId, AttendancePurpose purpose, String token, Instant tokenExpiresAt,
+                          Instant leaseExpiresAt, Instant serverTime) {
+        this(sessionId, purpose, token, tokenExpiresAt, leaseExpiresAt, serverTime, AttendanceDirection.ENTRY);
+    }
 
     public static QrSessionIssue of(QrSession session, Instant serverTime) {
         return new QrSessionIssue(
@@ -31,7 +40,8 @@ public record QrSessionIssue(
                 session.token(),
                 session.tokenExpiresAt(),
                 session.leaseExpiresAt(),
-                serverTime
+                serverTime,
+                session.direction()
         );
     }
 }

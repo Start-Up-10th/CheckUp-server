@@ -22,7 +22,9 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import com.checkup.checkup.domain.attendance.entity.AttendanceMethod;
 import com.checkup.checkup.domain.attendance.entity.AttendancePurpose;
+import com.checkup.checkup.domain.attendance.entity.AttendanceDirection;
 import com.checkup.checkup.domain.attendance.entity.AttendanceRecordResult;
+import com.checkup.checkup.domain.attendance.entity.OutingRecordResult;
 import com.checkup.checkup.domain.attendance.service.AttendanceService;
 import com.checkup.checkup.domain.member.entity.Member;
 import com.checkup.checkup.domain.member.entity.MemberRole;
@@ -222,6 +224,48 @@ class QrScanServiceTest {
         given(attendanceService.markAttendedFor(any(), any(), any(), any())).willReturn(AttendanceRecordResult.FUTURE);
 
         assertThat(qrScanService.scan(MEMBER_ID, TOKEN)).isEqualTo(QrScanResult.INVALID);
+    }
+
+    @Test
+    @DisplayName("외출 중 학생이 들어옴 QR을 스캔하면 RETURNED다")
+    void returnedIsReturned() {
+        activeToken(AttendancePurpose.DORMITORY);
+        given(attendanceService.markAttendedFor(any(), any(), any(), any())).willReturn(AttendanceRecordResult.RETURNED);
+
+        assertThat(qrScanService.scan(MEMBER_ID, TOKEN)).isEqualTo(QrScanResult.RETURNED);
+    }
+
+    @Test
+    @DisplayName("나감 QR은 출석을 기록하지 않고 외출만 저장한다")
+    void exitTokenMarksOutOnly() {
+        activeExitToken();
+        given(attendanceService.markOutFor(student, AttendancePurpose.DORMITORY, clock.instant()))
+                .willReturn(OutingRecordResult.OUT);
+
+        assertThat(qrScanService.scan(MEMBER_ID, TOKEN)).isEqualTo(QrScanResult.OUT);
+        verify(attendanceService, never()).markAttendedFor(any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("나감 QR의 결과를 판정으로 바꾼다: 이미 외출은 OUT, 출석 전은 NOT_ATTENDED")
+    void exitResultsAreMapped() {
+        activeExitToken();
+        given(attendanceService.markOutFor(any(), any(), any())).willReturn(OutingRecordResult.ALREADY_OUT);
+        assertThat(qrScanService.scan(MEMBER_ID, TOKEN)).isEqualTo(QrScanResult.OUT);
+
+        given(attendanceService.markOutFor(any(), any(), any())).willReturn(OutingRecordResult.NOT_ATTENDED);
+        assertThat(qrScanService.scan(MEMBER_ID, TOKEN)).isEqualTo(QrScanResult.NOT_ATTENDED);
+
+        given(attendanceService.markOutFor(any(), any(), any())).willReturn(OutingRecordResult.STALE);
+        assertThat(qrScanService.scan(MEMBER_ID, TOKEN)).isEqualTo(QrScanResult.EXPIRED);
+    }
+
+    private void activeExitToken() {
+        Instant lease = clock.instant().plusSeconds(60);
+        given(qrSessionRepository.findTokenWithSession(TOKEN)).willReturn(lookup(
+                Optional.of(token(lease)),
+                Optional.of(new QrSession(SESSION_ID, 1L, AttendancePurpose.DORMITORY, LocalDate.of(2026, 9, 27), TOKEN,
+                        lease.plusSeconds(600), lease, AttendanceDirection.EXIT))));
     }
 
     private void activeToken(AttendancePurpose purpose) {

@@ -25,16 +25,25 @@ public record MyAttendanceResponse(
      *
      * @param attended        지금 출석 상태인지. 기록이 없거나 관리자가 미출석으로 바꿨으면 false
      * @param firstVerifiedAt 최초 유효 인증 시각. 출석 상태가 아니거나 인증 없이 수동으로만 출석했으면 null
+     * @param outing          출석한 뒤 지금 외출 중인지. 출석 상태가 아니면 false(CheckUp-Client#413)
      */
     public record Status(
             @Schema(description = "지금 출석 상태인지. 기록이 없거나 관리자가 미출석으로 바꿨으면 false") boolean attended,
-            @Schema(description = "최초 유효 인증 시각. 출석 상태가 아니거나 인증 없이 수동으로만 출석했으면 null", example = "2026-10-06T12:00:00Z") Instant firstVerifiedAt
+            @Schema(description = "최초 유효 인증 시각. 출석 상태가 아니거나 인증 없이 수동으로만 출석했으면 null", example = "2026-10-06T12:00:00Z") Instant firstVerifiedAt,
+            @Schema(description = "출석한 뒤 지금 외출 중인지. 출석 상태가 아니면 false") boolean outing
     ) {
 
-        private static final Status ABSENT = new Status(false, null);
+        private static final Status ABSENT = new Status(false, null, false);
+
+        /** 외출 중이 아닌 상태. */
+        public Status(boolean attended, Instant firstVerifiedAt) {
+            this(attended, firstVerifiedAt, false);
+        }
 
         private static Status from(Attendance attendance) {
-            return attendance.isAttended() ? new Status(true, attendance.getFirstVerifiedAt()) : ABSENT;
+            return attendance.isAttended()
+                    ? new Status(true, attendance.getFirstVerifiedAt(), attendance.isOuting())
+                    : ABSENT;
         }
     }
 

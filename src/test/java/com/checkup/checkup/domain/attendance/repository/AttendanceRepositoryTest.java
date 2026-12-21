@@ -74,11 +74,25 @@ class AttendanceRepositoryTest {
         attendance(yesterdayOnly, AttendancePurpose.DORMITORY, DAY.minusDays(1), true);
         attendance(otherRoom, AttendancePurpose.DORMITORY, DAY, true);
 
-        List<Long> result = attendanceRepository.findAttendedStudentIds(
+        List<AttendedStudent> result = attendanceRepository.findAttendedStudents(
                 List.of(attended, manuallyAbsent, studyRoomOnly, yesterdayOnly, noRecord),
                 AttendancePurpose.DORMITORY, DAY);
 
-        assertThat(result).containsExactly(attended);
+        assertThat(result).containsExactly(new AttendedStudent(attended, false));
+    }
+
+    @Test
+    @DisplayName("출석 학생의 외출 여부를 같은 조회에서 함께 돌려준다")
+    void returnsOutingWithAttendedStudents() {
+        Long inRoom = student(1101);
+        Long outing = student(1102);
+        attendance(inRoom, AttendancePurpose.DORMITORY, DAY, true);
+        attendance(outing, AttendancePurpose.DORMITORY, DAY, true);
+        jdbcTemplate.update("UPDATE attendance SET outing = TRUE WHERE student_id = ?", outing);
+
+        assertThat(attendanceRepository.findAttendedStudents(
+                List.of(inRoom, outing), AttendancePurpose.DORMITORY, DAY))
+                .containsExactlyInAnyOrder(new AttendedStudent(inRoom, false), new AttendedStudent(outing, true));
     }
 
     @Test
@@ -89,9 +103,9 @@ class AttendanceRepositoryTest {
         attendance(dormitoryOnly, AttendancePurpose.DORMITORY, DAY, true);
         attendance(studyRoom, AttendancePurpose.STUDY_ROOM, DAY, true);
 
-        assertThat(attendanceRepository.findAttendedStudentIds(
+        assertThat(attendanceRepository.findAttendedStudents(
                 List.of(dormitoryOnly, studyRoom), AttendancePurpose.STUDY_ROOM, DAY))
-                .containsExactly(studyRoom);
+                .containsExactly(new AttendedStudent(studyRoom, false));
     }
 
     @Test

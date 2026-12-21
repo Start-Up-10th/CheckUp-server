@@ -22,6 +22,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.checkup.checkup.domain.attendance.entity.AttendanceDirection;
 import com.checkup.checkup.domain.attendance.entity.AttendancePurpose;
 import com.checkup.checkup.global.exception.CustomException;
 import com.checkup.checkup.global.exception.ErrorCode;
@@ -126,6 +127,19 @@ class FaceSessionStoreTest {
         sessionStore.create(UUID.randomUUID(), adminMemberId, AttendancePurpose.STUDY_ROOM, null, studentIds, recent, recent);
 
         assertThat(sessionStore.existsActiveOnFloor(AttendancePurpose.STUDY_ROOM, 5, cutoff)).isTrue();
+    }
+
+    @Test
+    @DisplayName("나감 카메라 세션은 학생에게 출석을 받는 중으로 세지 않고 방향을 그대로 읽는다")
+    void exitSessionIsNotCountedAsAccepting() {
+        Instant recent = Instant.parse("2100-01-01T00:10:00Z");
+        Instant cutoff = Instant.parse("2100-01-01T00:05:00Z");
+        UUID exit = UUID.randomUUID();
+        sessionStore.create(exit, adminMemberId, AttendancePurpose.DORMITORY, AttendanceDirection.EXIT, 5, studentIds,
+                recent, recent);
+
+        assertThat(sessionStore.existsActiveOnFloor(AttendancePurpose.DORMITORY, 5, cutoff)).isFalse();
+        assertThat(sessionStore.findOwned(exit, adminMemberId).direction()).isEqualTo(AttendanceDirection.EXIT);
     }
 
     @Test

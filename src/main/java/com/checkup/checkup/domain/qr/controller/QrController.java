@@ -40,7 +40,7 @@ public class QrController {
      * @param memberId 세션의 회원 id
      * @return 201과 세션·QR 링크
      */
-    @Operation(summary = "QR 세션 생성", description = "페이지 진입·용도 탭 선택마다 새 세션과 첫 QR을 발급한다. 성공 201.")
+    @Operation(summary = "QR 세션 생성", description = "페이지 진입·용도 탭 선택마다 새 세션과 첫 QR을 발급한다. direction이 EXIT면 나감 QR이라 학생을 출석시키지 않고 외출 중으로만 바꾼다. 성공 201.")
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public QrSessionResponse create(
@@ -48,7 +48,7 @@ public class QrController {
             @Valid @RequestBody QrCreateRequest request
     ) {
         adminVerifier.verify(memberId);
-        return QrSessionResponse.of(qrSessionService.create(memberId, request.purpose()), qrProperties.baseUrl());
+        return QrSessionResponse.of(qrSessionService.create(memberId, request.purpose(), request.directionOrDefault()), qrProperties.baseUrl());
     }
 
     /**

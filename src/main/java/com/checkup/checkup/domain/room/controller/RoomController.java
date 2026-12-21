@@ -5,6 +5,7 @@ import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import com.checkup.checkup.domain.attendance.entity.AttendancePurpose;
 import com.checkup.checkup.domain.room.dto.request.RoomAttendanceRequest;
+import com.checkup.checkup.domain.room.dto.request.RoomOutingRequest;
 import com.checkup.checkup.domain.room.dto.response.RoomFloorResponse;
 import com.checkup.checkup.domain.room.dto.response.RoomFloorStudentsResponse;
 import com.checkup.checkup.domain.room.dto.response.RoomStudentResponse;
@@ -105,6 +106,22 @@ public class RoomController {
         } else {
             roomService.saveAttendance(memberId, dormitoryRoom, purpose, request, date);
         }
+        return ResponseEntity.noContent().build();
+    }
+
+    /**
+     * 관리자가 호실 상세에서 출석 학생의 외출·복귀를 직접 바꾼다(CheckUp-Client#413). 기기 없이 나간 학생을 표시할 때 쓴다.
+     *
+     * @return 본문 없는 204 응답
+     */
+    @Operation(summary = "호실 학생 외출·복귀 저장", description = "관리자만 저장할 수 있다. students의 studentId는 호실 명단의 student_id(DataGSM 학생 id)다. purpose(기본 DORMITORY)의 오늘 운영일(08:00 KST 기준) 외출 상태를 바꾸며, 출석 상태가 아닌 학생과 이미 같은 상태인 학생은 그대로 둔다. 최초 출석 시각은 바뀌지 않는다. 그 호실 학생이 아닌 학생이 있으면 400 STUDENT_NOT_IN_ROOM이고 아무것도 저장하지 않는다. 성공하면 204다.")
+    @PutMapping("/{dormitoryRoom}/outing")
+    public ResponseEntity<Void> saveOuting(
+            @AuthenticationPrincipal Long memberId,
+            @Parameter(description = "외출 상태를 저장할 호실 번호", example = "301") @PathVariable @Positive Integer dormitoryRoom,
+            @Parameter(description = "출석 용도. DORMITORY(기숙사 입소) 또는 STUDY_ROOM(자습실)", example = "DORMITORY") @RequestParam(name = "purpose", defaultValue = "DORMITORY") AttendancePurpose purpose,
+            @Valid @RequestBody RoomOutingRequest request) {
+        roomService.saveOuting(memberId, dormitoryRoom, purpose, request);
         return ResponseEntity.noContent().build();
     }
 }

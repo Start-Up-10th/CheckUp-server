@@ -56,4 +56,14 @@ public class Attendance {
     private AttendanceMethod method;
 
     private Instant manualUpdatedAt;
+
+    /** 출석한 뒤 지금 밖에 나가 있는지. 출석 상태일 때만 true일 수 있다(CheckUp-Client#413). */
+    @Column(nullable = false)
+    private boolean outing;
+
+    /** 마지막으로 외출 처리된 시각. 외출한 적 없으면 null. */
+    private Instant lastOutAt;
+
+    /** 마지막으로 복귀 처리된 시각. 복귀한 적 없으면 null. */
+    private Instant lastReturnedAt;
 }

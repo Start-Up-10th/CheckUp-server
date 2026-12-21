@@ -15,6 +15,7 @@ import org.springframework.boot.data.redis.test.autoconfigure.DataRedisTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.redis.core.StringRedisTemplate;
 
+import com.checkup.checkup.domain.attendance.entity.AttendanceDirection;
 import com.checkup.checkup.domain.attendance.entity.AttendancePurpose;
 import com.checkup.checkup.domain.qr.entity.QrSession;
 import com.checkup.checkup.domain.qr.entity.QrToken;
@@ -124,6 +125,20 @@ class QrSessionRepositoryTest {
 
         assertThat(qrSessionRepository.existsActiveByPurpose(AttendancePurpose.DORMITORY, Instant.parse("2026-09-27T03:00:59Z"))).isTrue();
         assertThat(qrSessionRepository.existsActiveByPurpose(AttendancePurpose.STUDY_ROOM, Instant.parse("2026-09-27T03:00:59Z"))).isFalse();
+    }
+
+    @Test
+    @DisplayName("나감 세션은 출석을 받는 중으로 세지 않고 방향을 그대로 읽는다")
+    void exitSessionIsNotCountedAsActive() {
+        QrSession exit = new QrSession("session-exit", 1L, AttendancePurpose.DORMITORY, session.operatingDay(),
+                "token-exit", session.tokenExpiresAt(), session.leaseExpiresAt(), AttendanceDirection.EXIT);
+        qrSessionRepository.save(exit, TTL);
+
+        assertThat(qrSessionRepository.existsActiveByPurpose(AttendancePurpose.DORMITORY, Instant.parse("2026-09-27T03:00:59Z"))).isFalse();
+        assertThat(qrSessionRepository.findById("session-exit")).get()
+                .extracting(QrSession::direction).isEqualTo(AttendanceDirection.EXIT);
+        assertThat(qrSessionRepository.saveIfPresent(exit.withLease(Instant.parse("2026-09-27T03:02:00Z")), TTL)).isTrue();
+        assertThat(qrSessionRepository.existsActiveByPurpose(AttendancePurpose.DORMITORY, Instant.parse("2026-09-27T03:01:30Z"))).isFalse();
     }
 
     @Test

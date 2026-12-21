@@ -10,6 +10,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 
 import com.checkup.checkup.domain.attendance.entity.AttendancePurpose;
 import com.checkup.checkup.domain.attendance.repository.AttendanceRepository;
+import com.checkup.checkup.domain.attendance.repository.AttendedStudent;
 import com.checkup.checkup.domain.attendance.repository.RoomAttendanceCount;
 import com.checkup.checkup.domain.attendance.service.AttendanceService;
 import com.checkup.checkup.domain.member.entity.Member;
@@ -17,6 +18,7 @@ import com.checkup.checkup.domain.member.entity.MemberRole;
 import com.checkup.checkup.domain.member.entity.Student;
 import com.checkup.checkup.domain.member.repository.StudentRepository;
 import com.checkup.checkup.domain.room.dto.request.RoomAttendanceRequest;
+import com.checkup.checkup.domain.room.dto.request.RoomOutingRequest;
 import com.checkup.checkup.domain.room.dto.response.RoomFloorResponse;
 import com.checkup.checkup.domain.room.dto.response.RoomStudentResponse;
 import com.checkup.checkup.global.exception.CustomException;
@@ -181,8 +183,8 @@ class RoomServiceTest {
         given(studentRepository.findAllByDormitoryRoom(ROOM))
                 .willReturn(List.of(absentStudent, attendedStudent));
         given(operatingDayCalculator.today()).willReturn(TODAY);
-        given(attendanceRepository.findAttendedStudentIds(List.of(101L, 100L), AttendancePurpose.STUDY_ROOM, TODAY))
-                .willReturn(List.of(100L));
+        given(attendanceRepository.findAttendedStudents(List.of(101L, 100L), AttendancePurpose.STUDY_ROOM, TODAY))
+                .willReturn(List.of(new AttendedStudent(100L, false)));
 
         List<RoomStudentResponse> response = roomService.getStudents(ADMIN_ID, ROOM, AttendancePurpose.STUDY_ROOM);
 
@@ -242,6 +244,39 @@ class RoomServiceTest {
     }
 
     @Test
+    @DisplayName("외출·복귀 저장은 요청의 DataGSM 학생 id를 그 호실 학생으로 바꿔 저장하고 다른 호실 학생이 있으면 저장하지 않는다")
+    void savesOutingForRoomStudentsOnly() {
+        given(studentRepository.findAllByDormitoryRoom(ROOM))
+                .willReturn(List.of(
+                        withId(student(20L, "학생", 1101, ROOM), 100L),
+                        withId(student(21L, "룸메이트", 1102, ROOM), 101L)));
+
+        roomService.saveOuting(ADMIN_ID, ROOM, DORMITORY, new RoomOutingRequest(List.of(
+                new RoomOutingRequest.Item(20L, true), new RoomOutingRequest.Item(21L, false))));
+
+        verify(attendanceService).saveOutingManually(Map.of(100L, true, 101L, false), DORMITORY);
+
+        assertThatThrownBy(() -> roomService.saveOuting(ADMIN_ID, ROOM, DORMITORY, new RoomOutingRequest(List.of(
+                new RoomOutingRequest.Item(99L, true)))))
+                .isInstanceOfSatisfying(CustomException.class,
+                        error -> assertThat(error.getErrorCode()).isEqualTo(ErrorCode.STUDENT_NOT_IN_ROOM));
+    }
+
+    @Test
+    @DisplayName("층 현황은 호실별 외출 인원을 출석 인원과 함께 주고 층 전체 외출 인원을 합산한다")
+    void floorIncludesOutingCounts() {
+        given(operatingDayCalculator.today()).willReturn(TODAY);
+        given(attendanceRepository.countByRoom(300, 399, DORMITORY, TODAY))
+                .willReturn(List.of(count(301, 4, 3, 1), count(302, 3, 2, 2)));
+
+        RoomFloorResponse response = roomService.getFloor(ADMIN_ID, 3, DORMITORY);
+
+        assertThat(response.outing()).isEqualTo(3);
+        assertThat(response.rooms().getFirst().outing()).isEqualTo(1);
+        assertThat(response.attended()).isEqualTo(5);
+    }
+
+    @Test
     @DisplayName("그 호실 학생이 아닌 학생이 섞여 있으면 STUDENT_NOT_IN_ROOM이고 아무것도 저장하지 않는다")
     void manualAttendanceForOtherRoomStudentSavesNothing() {
         given(studentRepository.findAllByDormitoryRoom(ROOM))
@@ -290,6 +325,10 @@ class RoomServiceTest {
     }
 
     private static RoomAttendanceCount count(int dormitoryRoom, long assigned, long attended) {
+        return count(dormitoryRoom, assigned, attended, 0);
+    }
+
+    private static RoomAttendanceCount count(int dormitoryRoom, long assigned, long attended, long outing) {
         return new RoomAttendanceCount() {
             @Override
             public Integer getDormitoryRoom() {
@@ -304,6 +343,11 @@ class RoomServiceTest {
             @Override
             public long getAttended() {
                 return attended;
+            }
+
+            @Override
+            public long getOuting() {
+                return outing;
             }
         };
     }

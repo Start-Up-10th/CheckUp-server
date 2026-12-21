@@ -2,12 +2,14 @@ package com.checkup.checkup.domain.room.service;
 
 import com.checkup.checkup.domain.attendance.entity.AttendancePurpose;
 import com.checkup.checkup.domain.attendance.repository.AttendanceRepository;
+import com.checkup.checkup.domain.attendance.repository.AttendedStudent;
 import com.checkup.checkup.domain.attendance.repository.FloorStudentAttendance;
 import com.checkup.checkup.domain.attendance.service.AttendanceHistoryService;
 import com.checkup.checkup.domain.attendance.service.AttendanceService;
 import com.checkup.checkup.domain.member.entity.Student;
 import com.checkup.checkup.domain.member.repository.StudentRepository;
 import com.checkup.checkup.domain.room.dto.request.RoomAttendanceRequest;
+import com.checkup.checkup.domain.room.dto.request.RoomOutingRequest;
 import com.checkup.checkup.domain.room.dto.response.RoomAttendanceStudentResponse;
 import com.checkup.checkup.domain.room.dto.response.RoomFloorResponse;
 import com.checkup.checkup.domain.room.dto.response.RoomFloorStudentsResponse;
@@ -20,11 +22,10 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -70,10 +71,14 @@ public class RoomService {
             return List.of();
         }
 
-        Set<Long> attended = new HashSet<>(attendanceRepository.findAttendedStudentIds(
-                students.stream().map(Student::getId).toList(), purpose, operatingDayCalculator.today()));
+        Map<Long, Boolean> outingByAttendedId = attendanceRepository.findAttendedStudents(
+                        students.stream().map(Student::getId).toList(), purpose, operatingDayCalculator.today())
+                .stream()
+                .collect(Collectors.toMap(AttendedStudent::studentId, AttendedStudent::outing));
         return students.stream()
-                .map(student -> RoomStudentResponse.from(student, attended.contains(student.getId())))
+                .map(student -> RoomStudentResponse.from(student,
+                        outingByAttendedId.containsKey(student.getId()),
+                        outingByAttendedId.getOrDefault(student.getId(), false)))
                 .toList();
     }
 
@@ -125,7 +130,8 @@ public class RoomService {
                         .thenComparing(FloorStudentAttendance::studentId))
                 .forEach(student -> rooms.computeIfAbsent(student.dormitoryRoom(), ignored -> new ArrayList<>())
                         .add(new RoomAttendanceStudentResponse(student.datagsmStudentId(), student.studentName(),
-                                student.studentClass(), student.studentNumber(), student.attended())));
+                                student.studentClass(), student.studentNumber(), student.attended(),
+                                student.attended() && student.outing())));
         return new RoomFloorStudentsResponse(floor, purpose, rooms.entrySet().stream()
                 .map(room -> new RoomFloorStudentsResponse.Room(room.getKey(), List.copyOf(room.getValue())))
                 .toList());
@@ -194,5 +200,38 @@ public class RoomService {
             }
         }
         attendanceService.saveManually(attendedByStudentId, purpose);
+    }
+
+    /**
+     * 관리자가 호실 상세에서 고른 출석 학생의 외출·복귀를 오늘 운영일에 저장한다(CheckUp-Client#413).
+     * 요청에 그 호실 학생이 아닌 학생이 하나라도 있으면 아무것도 저장하지 않는다. 출석 상태가 아닌 학생은 바뀌지 않는다.
+     *
+     * @throws CustomException 관리자가 아니면 {@link ErrorCode#ADMIN_ONLY}(403),
+     *                         같은 학생이 두 번 있으면 {@link ErrorCode#INVALID_REQUEST}(400),
+     *                         그 호실 학생이 아니면 {@link ErrorCode#STUDENT_NOT_IN_ROOM}(400)
+     */
+    @Transactional
+    public void saveOuting(
+            Long memberId, Integer dormitoryRoom, AttendancePurpose purpose, RoomOutingRequest request) {
+        adminVerifier.verify(memberId);
+
+        Map<Long, Long> roomStudentIds = new HashMap<>();
+        for (Student student : studentRepository.findAllByDormitoryRoom(dormitoryRoom)) {
+            if (student.getDatagsmStudentId() != null) {
+                roomStudentIds.put(student.getDatagsmStudentId(), student.getId());
+            }
+        }
+
+        Map<Long, Boolean> outingByStudentId = new HashMap<>();
+        for (RoomOutingRequest.Item item : request.students()) {
+            Long studentId = roomStudentIds.get(item.studentId());
+            if (studentId == null) {
+                throw new CustomException(ErrorCode.STUDENT_NOT_IN_ROOM);
+            }
+            if (outingByStudentId.put(studentId, item.outing()) != null) {
+                throw new CustomException(ErrorCode.INVALID_REQUEST);
+            }
+        }
+        attendanceService.saveOutingManually(outingByStudentId, purpose);
     }
 }

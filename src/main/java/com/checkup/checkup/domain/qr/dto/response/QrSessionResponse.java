@@ -4,6 +4,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.Instant;
 
 import com.checkup.checkup.domain.qr.dto.QrSessionIssue;
+import com.checkup.checkup.domain.attendance.entity.AttendanceDirection;
 import com.checkup.checkup.domain.attendance.entity.AttendancePurpose;
 
 /**
@@ -15,6 +16,7 @@ import com.checkup.checkup.domain.attendance.entity.AttendancePurpose;
  * @param tokenExpiresAt 현재 토큰의 만료 시각
  * @param leaseExpiresAt 다음 heartbeat가 없으면 세션이 끝나는 시각
  * @param serverTime     응답 시점의 서버 시각
+ * @param direction      ENTRY(들어옴: 출석·복귀) 또는 EXIT(나감: 외출 체크)
  */
 public record QrSessionResponse(
         @Schema(description = "이 페이지의 QR 세션 id. heartbeat·종료 경로에 쓴다", example = "3fa85f64-5717-4562-b3fc-2c963f66afa6") String sessionId,
@@ -22,7 +24,8 @@ public record QrSessionResponse(
         @Schema(description = "QR로 그릴 값({웹 주소}/qr#t=<토큰>)", example = "https://example.com/qr#t=token") String qrUrl,
         @Schema(description = "현재 토큰의 만료 시각") Instant tokenExpiresAt,
         @Schema(description = "다음 heartbeat가 없으면 세션이 끝나는 시각") Instant leaseExpiresAt,
-        @Schema(description = "응답 시점의 서버 시각") Instant serverTime
+        @Schema(description = "응답 시점의 서버 시각") Instant serverTime,
+        @Schema(description = "ENTRY(들어옴: 출석·복귀) 또는 EXIT(나감: 외출 체크)", example = "ENTRY") AttendanceDirection direction
 ) {
 
     /**
@@ -35,7 +38,8 @@ public record QrSessionResponse(
                 qrUrl(baseUrl, issue.token()),
                 issue.tokenExpiresAt(),
                 issue.leaseExpiresAt(),
-                issue.serverTime()
+                issue.serverTime(),
+                issue.direction()
         );
     }
 

@@ -10,6 +10,7 @@ import org.springframework.stereotype.Service;
 
 import com.checkup.checkup.domain.qr.config.QrProperties;
 import com.checkup.checkup.domain.qr.dto.QrSessionIssue;
+import com.checkup.checkup.domain.attendance.entity.AttendanceDirection;
 import com.checkup.checkup.domain.attendance.entity.AttendancePurpose;
 import com.checkup.checkup.domain.qr.entity.QrSession;
 import com.checkup.checkup.domain.qr.entity.QrToken;
@@ -43,6 +44,17 @@ public class QrSessionService {
      * @param purpose 출석 용도
      */
     public QrSessionIssue create(Long adminId, AttendancePurpose purpose) {
+        return create(adminId, purpose, AttendanceDirection.ENTRY);
+    }
+
+    /**
+     * 새 QR 세션을 만들고 첫 토큰을 발급한다. 나감 세션의 QR은 출석을 만들지 않고 외출만 체크한다(CheckUp-Client#413).
+     *
+     * @param adminId   세션을 만드는 관리자의 member id
+     * @param purpose   출석 용도
+     * @param direction 들어옴 또는 나감
+     */
+    public QrSessionIssue create(Long adminId, AttendancePurpose purpose, AttendanceDirection direction) {
         Instant now = clock.instant();
         QrSession session = issueToken(new QrSession(
                 UUID.randomUUID().toString(),
@@ -51,7 +63,8 @@ public class QrSessionService {
                 null,
                 null,
                 null,
-                now.plus(qrProperties.leaseTtl())
+                now.plus(qrProperties.leaseTtl()),
+                direction
         ), now);
         qrSessionRepository.save(session, qrProperties.leaseTtl());
         return QrSessionIssue.of(session, now);

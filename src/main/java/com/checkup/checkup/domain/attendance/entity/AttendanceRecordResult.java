@@ -11,6 +11,9 @@ public enum AttendanceRecordResult {
     /** 이미 출석 상태라 바꾸지 않았다. */
     ALREADY_ATTENDED,
 
+    /** 이미 출석한 학생이 외출 중이었고, 다시 들어와 복귀로 바꿨다. 최초 출석 시각은 그대로다(CheckUp-Client#413). */
+    RETURNED,
+
     /** 관리자가 미출석으로 바꾸기 전에 발생한 인증이라 무시했다(DEC-008). */
     SUPERSEDED_BY_MANUAL,
 
